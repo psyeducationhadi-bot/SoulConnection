@@ -190,9 +190,11 @@ async function startTestTunnel(profile, { xrayBin, xrayAssetDir, workRoot, signa
   const socksPort = await findFreePort(base);
   const httpPort = await findFreePort(socksPort + 1);
   const workDir = path.join(workRoot, `test-${socksPort}-${Date.now()}`);
-  const config = buildXrayConfig(profile, { socksPort, httpPort, mode: 'proxy', logLevel: 'warning', shield });
+  const config = buildXrayConfig(profile, {
+    socksPort, httpPort, mode: 'proxy', logLevel: 'warning', shield, skipGeoRules: true,
+  });
 
-  const xp = new XrayProcess(xrayBin, workDir, xrayAssetDir);
+  const xp = new XrayProcess(xrayBin, workDir, xrayAssetDir, { goMemLimit: '64MiB', goGc: '40' });
   const bootStart = Date.now();
   let cleanPromise = null;
   const cleanup = () => {

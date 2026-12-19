@@ -602,6 +602,10 @@ function createWindow() {
   mainWindow.on('unmaximize', sendWindowState);
   mainWindow.on('enter-full-screen', sendWindowState);
   mainWindow.on('leave-full-screen', sendWindowState);
+  mainWindow.on('show', () => vpn.telemetry?.setHidden(false));
+  mainWindow.on('restore', () => vpn.telemetry?.setHidden(false));
+  mainWindow.on('hide', () => vpn.telemetry?.setHidden(true));
+  mainWindow.on('minimize', () => vpn.telemetry?.setHidden(true));
   mainWindow.webContents.once('did-finish-load', sendWindowState);
 
   mainWindow.on('close', (e) => {

@@ -170,16 +170,13 @@ class TunNetwork {
    * so this has to poll rather than assume.
    */
   async waitForAdapter(name, timeoutMs = ADAPTER_WAIT_MS) {
-    const deadline = Date.now() + timeoutMs;
-    for (;;) {
-      const info = await this.psJson(
-        `Get-NetAdapter -Name '${name.replace(/'/g, "''")}' -ErrorAction SilentlyContinue `
-        + '| Select-Object -First 1 ifIndex, Name, Status'
-      );
-      if (info && Number.isInteger(info.ifIndex) && info.ifIndex > 0) return info;
-      if (Date.now() > deadline) return null;
-      await this.sleep(ADAPTER_POLL_MS);
-    }
+    const escaped = name.replace(/'/g, "''");
+    const script = `$deadline=(Get-Date).AddMilliseconds(${Math.max(1000, Number(timeoutMs) || ADAPTER_WAIT_MS)}); `
+      + `do { $a=Get-NetAdapter -Name '${escaped}' -ErrorAction SilentlyContinue | Select-Object -First 1 ifIndex,Name,Status; `
+      + `if ($a -and $a.ifIndex -gt 0) { $a; break }; `
+      + `Start-Sleep -Milliseconds ${ADAPTER_POLL_MS} } while ((Get-Date) -lt $deadline)`;
+    const info = await this.psJson(script);
+    return (info && Number.isInteger(info.ifIndex) && info.ifIndex > 0) ? info : null;
   }
 
   /**

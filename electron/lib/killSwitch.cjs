@@ -51,8 +51,10 @@ async function enable(xrayBinPath) {
 
 async function isActive() {
   try {
-    const out = await run(['advfirewall', 'firewall', 'show', 'rule', `name=${RULE_BLOCK}`]);
-    return !/no rules match/i.test(out);
+    // Rely on netsh exit code (0 = rule found, non-zero = missing) instead of
+    // parsing English-only "no rules match" text on localized Windows builds.
+    await run(['advfirewall', 'firewall', 'show', 'rule', `name=${RULE_BLOCK}`]);
+    return true;
   } catch {
     return false;
   }

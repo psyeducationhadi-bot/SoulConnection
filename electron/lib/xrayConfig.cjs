@@ -196,7 +196,7 @@ function buildXrayConfig(profile, opts = {}) {
 // Tunnel-mode constants. The address plan is arbitrary but must agree with what
 // tunNetwork.cjs configures on the adapter, so both read it from here.
 const TUN_NAME = 'soulconnection-tun';
-const TUN_MTU = 1500;
+const TUN_MTU = 1400;
 const TUN_ADDRESS = '10.90.90.2';
 const TUN_GATEWAY = '10.90.90.1';
 const TUN_PREFIX = 24;
@@ -219,7 +219,7 @@ function tunInbound() {
     tag: 'tun-in',
     protocol: 'tun',
     settings: { name: TUN_NAME, MTU: TUN_MTU },
-    sniffing: { enabled: true, destOverride: ['http', 'tls', 'quic'], routeOnly: false },
+    sniffing: { enabled: true, destOverride: ['http', 'tls', 'quic'], routeOnly: true },
   };
 }
 
@@ -238,12 +238,19 @@ function assemble(profile, opts, inbounds) {
   // and `noises`. Chaining it this way is what lets the same treatment work
   // for vless, vmess and trojan alike without any of them knowing about it.
   const shieldDialer = shield.appliesTo(profile) ? shield.dialerOutbound(opts.shield) : null;
+  const proxySockopt = {
+    ...(proxyOut.streamSettings && proxyOut.streamSettings.sockopt),
+    tcpNoDelay: true,
+    tcpKeepAliveIdle: 30,
+    tcpKeepAliveInterval: 15,
+  };
   if (shieldDialer) {
-    proxyOut.streamSettings = {
-      ...proxyOut.streamSettings,
-      sockopt: { ...(proxyOut.streamSettings && proxyOut.streamSettings.sockopt), dialerProxy: shield.DIALER_TAG },
-    };
+    proxySockopt.dialerProxy = shield.DIALER_TAG;
   }
+  proxyOut.streamSettings = {
+    ...proxyOut.streamSettings,
+    sockopt: proxySockopt,
+  };
 
   const outbounds = [
     proxyOut,
@@ -253,21 +260,35 @@ function assemble(profile, opts, inbounds) {
   if (shieldDialer) outbounds.push(shieldDialer);
 
   // Falls back to the historical behaviour (LAN direct, everything else
-  // through the tunnel) when no routing policy was supplied.
+  // through the tunnel) when no routing policy was supplied. Test tunnels
+  // pass `skipGeoRules: true` so they never load geoip.dat/geosite.dat.
   const routingRules = Array.isArray(opts.routingRules)
     ? opts.routingRules.slice()
-    : [{ type: 'field', ip: ['geoip:private'], outboundTag: 'direct' }];
+    : (opts.skipGeoRules ? [] : [{ type: 'field', ip: ['geoip:private'], outboundTag: 'direct' }]);
 
+  const hasDomainRules = routingRules.some((r) => Array.isArray(r.domain) && r.domain.length > 0);
   const config = {
     log: { loglevel: opts.logLevel || 'warning' },
+    policy: {
+      levels: {
+        0: {
+          handshake: 4,
+          connIdle: tunMode ? 60 : 90,
+          uplinkOnly: 1,
+          downlinkOnly: 2,
+          bufferSize: 4,
+        },
+      },
+    },
     inbounds,
     outbounds,
     routing: {
       // In tunnel mode connections arrive already resolved to an IP, so geosite
       // rules would never match on their own. IPIfNonMatch lets a domain rule
       // still be decided by resolving it, with sniffing recovering the hostname
-      // for anything that speaks HTTP or TLS.
-      domainStrategy: tunMode ? 'IPIfNonMatch' : 'AsIs',
+      // for anything that speaks HTTP or TLS. Skip extra lookups when there are
+      // no domain rules to match.
+      domainStrategy: tunMode && hasDomainRules && !opts.skipGeoRules ? 'IPIfNonMatch' : 'AsIs',
       rules: routingRules,
     },
   };
@@ -286,7 +307,7 @@ function assemble(profile, opts, inbounds) {
     // and re-issues them through xray's own resolver over DoH, which is
     // ordinary TCP and rides any transport. Apps still think they are talking
     // to 1.1.1.1 over UDP.
-    outbounds.push({ protocol: 'dns', tag: 'dns-out', settings: { nonIPQuery: 'drop' } });
+    outbounds.push({ protocol: 'dns', tag: 'dns-out', settings: { nonIPQuery: 'reject' } });
 
     // Whatever the user configured for the adapter, re-issued over DoH so the
     // queries ride TCP through the tunnel rather than depending on the server
@@ -294,6 +315,16 @@ function assemble(profile, opts, inbounds) {
     const resolvers = (Array.isArray(opts.dnsServers) && opts.dnsServers.length)
       ? opts.dnsServers : TUN_DNS;
     const servers = resolvers.map((ip) => `https://${ip}/dns-query`);
+    // Optional Split DNS for Iranian/direct domains when requested.
+    // Uses `domain:ir` instead of `geosite:ir` because the shipped geosite.dat
+    // does not include an IR category.
+    if (opts.splitDns && !opts.skipGeoRules) {
+      servers.push({
+        address: resolvers[0],
+        domains: ['domain:ir'],
+        skipFallback: true,
+      });
+    }
     // The server's own hostname is the one name that cannot be resolved through
     // the tunnel -- the tunnel does not exist yet. Give it a plain resolver,
     // pinned direct by the routing rule added below.
@@ -336,9 +367,10 @@ function assemble(profile, opts, inbounds) {
         outboundTag: 'direct',
       });
     }
-    // QUIC is UDP-only. If the transport cannot carry UDP the browser stalls on
-    // it before falling back; refusing it outright makes that fallback instant.
-    front.push({ type: 'field', network: 'udp', port: 443, outboundTag: 'block' });
+    // QUIC (UDP:443) and noisy local broadcast/discovery UDP ports (mDNS,
+    // NetBIOS, SSDP). Blocking them upfront prevents stalled fallbacks and
+    // keeps hundreds of dead UDP sockets out of the tunnel.
+    front.push({ type: 'field', network: 'udp', port: '443,5353,137,138,1900', outboundTag: 'block' });
     // The machine's own LAN has to stay reachable (router, printers, NAS).
     // The compiled rule set usually carries this already; only add it when it
     // doesn't, so the list stays readable in the logs.
@@ -355,9 +387,7 @@ function assemble(profile, opts, inbounds) {
   if (opts.apiPort) {
     config.api = { tag: 'api', services: ['StatsService'] };
     config.stats = {};
-    config.policy = {
-      system: { statsOutboundUplink: true, statsOutboundDownlink: true },
-    };
+    config.policy.system = { statsOutboundUplink: true, statsOutboundDownlink: true };
     inbounds.push({
       tag: 'api-in',
       listen: '127.0.0.1',

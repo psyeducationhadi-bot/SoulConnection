@@ -21,6 +21,7 @@ const { probeTarget } = require('./endpoints.cjs');
 
 const LATENCY_POLL_MS = 15000;
 const TRAFFIC_POLL_MS = 1000;
+const TRAFFIC_POLL_HIDDEN_MS = 5000;
 
 // Runs `tick` on an interval with exactly one call in flight at a time, and
 // stays bound to the session it was started for -- a result that arrives after
@@ -77,6 +78,7 @@ class Telemetry {
 
     this.session = null;
     this.statsClient = null;
+    this.hidden = false;
     // Cumulative counters for the live session, kept so a disconnect can add
     // them to the profile's lifetime total before they are lost.
     this.traffic = { uplink: 0, downlink: 0 };
@@ -113,7 +115,25 @@ class Telemetry {
       }
     }
     this.latency.start(session);
-    if (this.statsClient) this.trafficPoller.start(session);
+    if (this.statsClient) {
+      this.trafficPoller.intervalMs = this.hidden ? TRAFFIC_POLL_HIDDEN_MS : TRAFFIC_POLL_MS;
+      this.trafficPoller.start(session);
+    }
+  }
+
+  /**
+   * Throttle gRPC traffic polling when the window is hidden/minimized to tray.
+   * Because Xray counters are cumulative (reset=false), no traffic bytes are lost
+   * and speed deltas stay accurate on the very next tick.
+   */
+  setHidden(hidden) {
+    const next = !!hidden;
+    if (this.hidden === next) return;
+    this.hidden = next;
+    this.trafficPoller.intervalMs = next ? TRAFFIC_POLL_HIDDEN_MS : TRAFFIC_POLL_MS;
+    if (this.session && this.statsClient) {
+      this.trafficPoller.start(this.session);
+    }
   }
 
   detach() {

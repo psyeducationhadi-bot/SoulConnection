@@ -17,6 +17,7 @@
 // probe is a socket or a child process, never CPU work: the UI thread is a
 // different process entirely, and the main process is never blocked for longer
 // than a JSON parse.
+const os = require('os');
 const { EventEmitter } = require('events');
 const { qualityScore, tcpOnlyScore, summarize } = require('./score.cjs');
 
@@ -29,6 +30,7 @@ const TCP_PROBE_TIMEOUT_MS = 1500;
 // exactly how a failover lands somewhere worse than where it started.
 const TUNNEL_FRESH_MS = 10 * 60 * 1000;
 const TCP_FRESH_MS = 3 * 60 * 1000;
+const DEFAULT_TUNNEL_INTERVAL_MS = os.totalmem() < 8 * 1024 * 1024 * 1024 ? 300000 : 180000;
 
 async function mapPool(items, limit, worker) {
   const out = new Array(items.length);
@@ -129,7 +131,7 @@ class HealthMonitor extends EventEmitter {
 
   // getCandidates() must return the profiles worth knowing about right now,
   // already excluding the live one.
-  startBackup({ getCandidates, tcpIntervalMs = 30000, tunnelIntervalMs = 180000, tunnelTopN = 3 } = {}) {
+  startBackup({ getCandidates, tcpIntervalMs = 30000, tunnelIntervalMs = DEFAULT_TUNNEL_INTERVAL_MS, tunnelTopN = 3 } = {}) {
     this.stopBackup();
     this.getCandidates = getCandidates || (() => []);
     this.backupAbort = new AbortController();

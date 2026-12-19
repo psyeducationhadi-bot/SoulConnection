@@ -31,7 +31,7 @@
 
 const systemProxy = require('./systemProxy.cjs');
 
-const DRIFT_POLL_MS = 6000;
+const DRIFT_POLL_MS = 20000;
 
 class SystemProxyController {
   /**

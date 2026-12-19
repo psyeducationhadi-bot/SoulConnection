@@ -89,7 +89,7 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "mrsoulcommunity",
+        "owner": "psyeducationhadi-bot",
         "repo": "SoulConnection"
       }
     ]

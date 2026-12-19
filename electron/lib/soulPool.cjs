@@ -21,6 +21,7 @@
 // 30-server list. Doing only stage 1 would happily pick a server that answers
 // TCP on :443 but whose tunnel is dead or throttled, which is the common
 // failure mode for a public pool.
+const os = require('os');
 const { fetchText } = require('./fetchText.cjs');
 const { parseMany } = require('./parsers.cjs');
 const { tcpPingStats, realPing } = require('./serverTest.cjs');
@@ -47,7 +48,10 @@ const FINALIST_COUNT = 4;             // how many get a real tunnel
 // Safe for ranking fidelity because realPing sends small HTTP probes, not bulk
 // transfer -- four of them don't contend for bandwidth the way a speed test
 // would, so the numbers stay comparable between candidates.
-const TUNNEL_CONCURRENCY = 4;         // xray processes in flight
+// Adaptive concurrency: avoid spawning 4 simultaneous xray.exe instances on
+// low-RAM machines (< 8 GB), where memory pressure hurts test accuracy and UI.
+const LOW_RAM_BYTES = 8 * 1024 * 1024 * 1024;
+const TUNNEL_CONCURRENCY = os.totalmem() < LOW_RAM_BYTES ? 2 : 4;
 const TUNNEL_SAMPLES = 3;
 // How long a previous winner stays eligible for the verify-only fast path.
 // Short enough that the pool's ranking still reflects current conditions,

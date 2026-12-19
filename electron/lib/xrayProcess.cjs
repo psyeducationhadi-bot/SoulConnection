@@ -11,11 +11,13 @@ class XrayProcess extends EventEmitter {
   // .dat files sit one level up in bin/. Without this, xray starts and then
   // dies with "failed to load GeoIP: private" the moment a config uses a geo
   // routing rule -- which every config here does.
-  constructor(xrayBinPath, workDir, assetDir = null) {
+  constructor(xrayBinPath, workDir, assetDir = null, opts = {}) {
     super();
     this.xrayBinPath = xrayBinPath;
     this.assetDir = assetDir;
     this.workDir = workDir;
+    this.goMemLimit = opts.goMemLimit || '128MiB';
+    this.goGc = opts.goGc || '50';
     this.proc = null;
     this.configPath = path.join(workDir, 'active-config.json');
     this.logLines = [];
@@ -45,12 +47,17 @@ class XrayProcess extends EventEmitter {
       fs.writeFileSync(this.configPath, JSON.stringify(config, null, 2), 'utf8');
 
       this.logLines = [];
+      const env = {
+        ...process.env,
+        GOMEMLIMIT: process.env.GOMEMLIMIT || this.goMemLimit,
+        GOGC: process.env.GOGC || this.goGc,
+      };
+      if (this.assetDir) env.XRAY_LOCATION_ASSET = this.assetDir;
+
       const proc = spawn(this.xrayBinPath, ['run', '-c', this.configPath], {
         cwd: path.dirname(this.xrayBinPath),
         windowsHide: true,
-        env: this.assetDir
-          ? { ...process.env, XRAY_LOCATION_ASSET: this.assetDir }
-          : process.env,
+        env,
       });
       this.proc = proc;
 

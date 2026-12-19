@@ -154,8 +154,17 @@ function parseSS(link) {
     name = safeDecode(rest.slice(hashIdx + 1));
     rest = rest.slice(0, hashIdx);
   }
+  let plugin = '';
   const queryIdx = rest.indexOf('?');
-  if (queryIdx >= 0) rest = rest.slice(0, queryIdx);
+  if (queryIdx >= 0) {
+    const queryStr = rest.slice(queryIdx + 1);
+    rest = rest.slice(0, queryIdx);
+    try {
+      plugin = new URLSearchParams(queryStr).get('plugin') || '';
+    } catch {
+      plugin = '';
+    }
+  }
 
   let method, password, address, port;
   const atIdx = rest.lastIndexOf('@');
@@ -201,6 +210,7 @@ function parseSS(link) {
   p.password = password;
   p.address = address;
   p.port = port;
+  if (plugin) p.plugin = plugin;
   p.name = name || `${address}:${port}`;
   return p;
 }

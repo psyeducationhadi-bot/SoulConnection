@@ -16,7 +16,7 @@ const { execFile } = require('child_process');
 // A connection table older than this is refetched. Short enough that a brand
 // new process is found on its first connection, long enough that a browser
 // opening thirty sockets at once costs exactly one netstat.
-const TABLE_TTL_MS = 800;
+const TABLE_TTL_MS = 1500;
 // Hard floor between spawns, even on repeated misses: a burst of connections
 // from an unknown process must not turn into a burst of netstat processes.
 const REFRESH_MIN_GAP_MS = 350;

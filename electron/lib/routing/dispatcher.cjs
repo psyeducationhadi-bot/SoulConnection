@@ -280,7 +280,12 @@ class Dispatcher extends EventEmitter {
     return new Promise((resolve, reject) => {
       const up = net.connect(port, '127.0.0.1');
       up.setNoDelay(true);
-      up.once('connect', () => { up.off('error', reject); resolve(up); });
+      up.once('connect', () => {
+        up.off('error', reject);
+        // Guard against immediate upstream resets before splice() attaches listeners.
+        up.on('error', () => { if (!up.destroyed) up.destroy(); });
+        resolve(up);
+      });
       up.once('error', reject);
     });
   }
