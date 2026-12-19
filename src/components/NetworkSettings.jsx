@@ -135,6 +135,10 @@ export default function NetworkSettings({
   const [busy, setBusy] = useState(false);
   const [logs, setLogs] = useState([]);
   const [confirmResetAll, setConfirmResetAll] = useState(false);
+  const [resources, setResources] = useState(null);
+  const [resourcesBusy, setResourcesBusy] = useState(false);
+  const [leakResult, setLeakResult] = useState(null);
+  const [leakBusy, setLeakBusy] = useState(false);
   const portsLocked = connectionState !== 'disconnected';
   const localProxyRunning = connectionState === 'connected';
 
@@ -199,6 +203,30 @@ export default function NetworkSettings({
   async function handleSync() {
     setBusy(true);
     try { await onSystemProxySync(); } finally { setBusy(false); }
+  }
+
+  async function handleCheckResources() {
+    setResourcesBusy(true);
+    try {
+      const res = await window.soul.getNetworkResources?.();
+      setResources(res || { running: false });
+    } catch {
+      setResources({ running: false });
+    } finally {
+      setResourcesBusy(false);
+    }
+  }
+
+  async function handleLeakTest() {
+    setLeakBusy(true);
+    try {
+      const res = await window.soul.runLeakTest?.();
+      setLeakResult(res || null);
+    } catch (err) {
+      setLeakResult({ error: err.message || 'تست ناموفق بود' });
+    } finally {
+      setLeakBusy(false);
+    }
   }
 
   const prefix = proto === 'socks' ? 'socks' : 'http';
@@ -306,7 +334,7 @@ export default function NetworkSettings({
         </div>
       </Section>
 
-      <Section title="DNS حالت تانل" icon="globe" description="سرورهای نامی که در حالت تانل کامل استفاده می‌شوند">
+      <Section title="DNS حالت تانل و منابع" icon="globe" description="سرورهای نام، MTU و سقف حافظه Xray">
         <TextField
           label="سرورهای DNS"
           value={settings.tunDns}
@@ -316,6 +344,87 @@ export default function NetworkSettings({
           validate={dnsValidate}
           onCommit={(v) => onUpdateChecked({ tunDns: v })}
         />
+        <Toggle
+          label="Split DNS دامنه‌های ایرانی (.ir)"
+          hint="در حالت تانل کامل، دامنه‌های .ir مستقیم از DNS محلی و بقیه‌ی دامنه‌ها از DoH داخل تانل پاسخ می‌گیرند."
+          checked={!!settings.tunSplitDns}
+          disabled={portsLocked}
+          onChange={(v) => onUpdateChecked({ tunSplitDns: v })}
+        />
+        <div className="setting-row">
+          <div className="setting-text">
+            <span className="setting-label">TUN MTU</span>
+            <span className="setting-hint">اندازه بسته آداپتور تانل (پیش‌فرض ۱۴۰۰، بازه ۱۲۸۰ تا ۱۵۰۰)</span>
+          </div>
+          <select
+            className="setting-select mono"
+            value={settings.tunMtu || 1400}
+            disabled={portsLocked}
+            onChange={(e) => onUpdateChecked({ tunMtu: Number(e.target.value) })}
+          >
+            <option value={1280}>1280</option>
+            <option value={1360}>1360</option>
+            <option value={1400}>1400</option>
+            <option value={1420}>1420</option>
+            <option value={1500}>1500</option>
+          </select>
+        </div>
+        <div className="setting-row">
+          <div className="setting-text">
+            <span className="setting-label">سقف حافظه Xray (<bdi>GOMEMLIMIT</bdi>)</span>
+            <span className="setting-hint">محدودیت نرم حافظه برای هسته Xray — مقدار کمتر یعنی رم آزادتر روی سیستم‌های کم‌رم</span>
+          </div>
+          <select
+            className="setting-select mono"
+            value={settings.xrayMemLimitMb || 128}
+            disabled={portsLocked}
+            onChange={(e) => onUpdateChecked({ xrayMemLimitMb: Number(e.target.value) })}
+          >
+            <option value={64}>64 MiB</option>
+            <option value={96}>96 MiB</option>
+            <option value={128}>128 MiB</option>
+            <option value={192}>192 MiB</option>
+            <option value={256}>256 MiB</option>
+            <option value={512}>512 MiB</option>
+          </select>
+        </div>
+      </Section>
+
+      <Section title="سلامت، منابع و تست نشت" icon="signal" description="بررسی لحظه‌ای مصرف منابع Xray و تست نشت DNS/IPv6 (فقط در زمان کلیک)">
+        <div className="setting-row">
+          <div className="setting-text">
+            <span className="setting-label">مصرف منابع هسته Xray</span>
+            <span className="setting-hint mono" dir="ltr">
+              {!resources
+                ? 'برای اندازه‌گیری روی دکمه بزن (هیچ polling پس‌زمینه‌ای وجود ندارد)'
+                : resources.running
+                  ? `RAM: ${resources.wsMb} MB (Private: ${resources.privateMb} MB) | Handles: ${resources.handles} | UDP: ${resources.udp} | TCP: ${resources.tcp}`
+                  : 'Xray در حال اجرا نیست'}
+            </span>
+          </div>
+          <button className="btn icon-inline-btn" onClick={handleCheckResources} disabled={resourcesBusy}>
+            <Icon name="refresh" size={13} /> {resourcesBusy ? 'در حال بررسی…' : 'بررسی منابع'}
+          </button>
+        </div>
+        <div className="setting-row">
+          <div className="setting-text">
+            <span className="setting-label">تست نشت DNS / IPv6</span>
+            <span className="setting-hint">
+              {!leakResult
+                ? 'نمایش IP خروجی IPv4/IPv6 از طریق تانل و لیست DNS سرورهای فعال ویندوز'
+                : leakResult.error
+                  ? leakResult.error
+                  : (
+                    <span dir="ltr" className="mono">
+                      IPv4: {leakResult.ipv4 || '—'} | IPv6: {leakResult.ipv6 || 'مسدود/غیرفعال'} | DNS: {(leakResult.dns || []).map((d) => `${d.iface}: ${d.servers.join(',')}`).join(' ; ') || '—'}
+                    </span>
+                  )}
+            </span>
+          </div>
+          <button className="btn icon-inline-btn" onClick={handleLeakTest} disabled={leakBusy}>
+            <Icon name="shield" size={13} /> {leakBusy ? 'در حال تست…' : 'تست نشت'}
+          </button>
+        </div>
       </Section>
 
       <Section title="مسیرهای Bypass" icon="filter" description="آدرس‌هایی که همیشه بدون پروکسی، مستقیم باز می‌شوند">

@@ -52,6 +52,41 @@ const PRESETS = [
   { appName: 'سایت‌های ایرانی', domain: '*.ir', route: 'direct' },
 ];
 
+const PRESET_PACKS = [
+  {
+    id: 'iran-direct',
+    label: 'پکیج ایران مستقیم',
+    route: 'direct',
+    rules: [
+      { appName: 'سایت‌های ایرانی', domain: '*.ir', route: 'direct' },
+      { appName: 'دیجی‌کالا', domain: 'digikala.com', route: 'direct' },
+      { appName: 'اسنپ', domain: 'snapp.ir', route: 'direct' },
+      { appName: 'آپارات', domain: 'aparat.com', route: 'direct' },
+    ],
+  },
+  {
+    id: 'gaming-direct',
+    label: 'پکیج گیمینگ و دانلود مستقیم',
+    route: 'direct',
+    rules: [
+      { appName: 'Steam', exe: 'steam.exe', route: 'direct' },
+      { appName: 'Epic Games', exe: 'epicgameslauncher.exe', route: 'direct' },
+      { appName: 'qBittorrent', exe: 'qbittorrent.exe', route: 'direct' },
+    ],
+  },
+  {
+    id: 'apps-proxy',
+    label: 'پکیج مرورگرها و پیام‌رسان‌ها',
+    route: 'proxy',
+    rules: [
+      { appName: 'Chrome', exe: 'chrome.exe', route: 'proxy' },
+      { appName: 'Firefox', exe: 'firefox.exe', route: 'proxy' },
+      { appName: 'Telegram', exe: 'telegram.exe', route: 'proxy' },
+      { appName: 'Discord', exe: 'discord.exe', route: 'proxy' },
+    ],
+  },
+];
+
 function RouteChip({ route }) {
   return (
     <span className={`route-chip ${route}`}>
@@ -343,6 +378,17 @@ export default function RoutingRules({
 
   const usedPresets = new Set(rules.map((r) => `${r.exe}|${r.domain}`));
   const availablePresets = PRESETS.filter((p) => !usedPresets.has(`${p.exe || ''}|${p.domain || ''}`));
+  const availablePacks = PRESET_PACKS.filter((pack) =>
+    pack.rules.some((r) => !usedPresets.has(`${r.exe || ''}|${r.domain || ''}`))
+  );
+
+  async function applyPack(pack) {
+    for (const r of pack.rules) {
+      if (!usedPresets.has(`${r.exe || ''}|${r.domain || ''}`)) {
+        await onSaveRule({ ...r, enabled: true });
+      }
+    }
+  }
 
   return (
     <div className="settings-view routing-view">
@@ -469,21 +515,38 @@ export default function RoutingRules({
             </div>
           </Section>
 
-          {availablePresets.length > 0 && (
-            <Section title="شروع سریع" icon="bolt" description="قوانین رایج، با یک کلیک">
-              <div className="preset-row">
-                {availablePresets.map((p) => (
-                  <button
-                    key={p.appName}
-                    className="chip"
-                    onClick={() => onSaveRule({ ...p, enabled: true })}
-                  >
-                    <Icon name="plus" size={11} />
-                    {p.appName}
-                    <span className={`preset-route ${p.route}`}>{ROUTE_LABEL[p.route]}</span>
-                  </button>
-                ))}
-              </div>
+          {(availablePacks.length > 0 || availablePresets.length > 0) && (
+            <Section title="شروع سریع" icon="bolt" description="پکیج‌های آماده و قوانین رایج، با یک کلیک">
+              {availablePacks.length > 0 && (
+                <div className="preset-row" style={{ marginBottom: availablePresets.length > 0 ? 8 : 0 }}>
+                  {availablePacks.map((pack) => (
+                    <button
+                      key={pack.id}
+                      className="chip"
+                      onClick={() => applyPack(pack)}
+                    >
+                      <Icon name="bolt" size={11} />
+                      {pack.label}
+                      <span className={`preset-route ${pack.route}`}>{ROUTE_LABEL[pack.route]}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {availablePresets.length > 0 && (
+                <div className="preset-row">
+                  {availablePresets.map((p) => (
+                    <button
+                      key={p.appName}
+                      className="chip"
+                      onClick={() => onSaveRule({ ...p, enabled: true })}
+                    >
+                      <Icon name="plus" size={11} />
+                      {p.appName}
+                      <span className={`preset-route ${p.route}`}>{ROUTE_LABEL[p.route]}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </Section>
           )}
 

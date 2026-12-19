@@ -112,6 +112,9 @@ const DEFAULT_SETTINGS = {
   // one setting, so they cannot disagree. Empty falls back to the defaults in
   // lib/xrayConfig.cjs.
   tunDns: '1.1.1.1, 8.8.8.8',
+  tunSplitDns: false,   // send .ir DNS queries directly while keeping other DNS inside DoH tunnel
+  tunMtu: 1400,         // TUN interface MTU (1280..1500)
+  xrayMemLimitMb: 128,  // soft Go GC ceiling (GOMEMLIMIT) for xray.exe in MiB
 
   // ---- Smart Routing ----
   // 'proxy' keeps the historical behaviour (everything through the tunnel),
@@ -996,8 +999,15 @@ ipcMain.handle('profiles:update', (_e, { id, link }) => {
   }));
 });
 
+function fetchSubscriptionText(url) {
+  const proxyPort = (vpn.isConnected && vpn.session && vpn.session.ports)
+    ? vpn.session.ports.httpPort
+    : null;
+  return fetchText(url, 15000, 5, proxyPort ? { fallbackProxyPort: proxyPort } : {});
+}
+
 ipcMain.handle('subscriptions:add', async (_e, url) => {
-  const { text, headers } = await fetchText(url);
+  const { text, headers } = await fetchSubscriptionText(url);
   const parsed = parseMany(text);
   if (!parsed.length) throw new Error('هیچ کانفیگی در این ساب‌اسکریپشن پیدا نشد');
   const usage = parseSubscriptionUserinfo(headers['subscription-userinfo']);
@@ -1015,7 +1025,7 @@ ipcMain.handle('subscriptions:add', async (_e, url) => {
 async function refreshSubscription(subId) {
   const subSnapshot = store.get('subscriptions', []).find((s) => s.id === subId);
   if (!subSnapshot) throw new Error('ساب‌اسکریپشن پیدا نشد');
-  const { text, headers } = await fetchText(subSnapshot.url);
+  const { text, headers } = await fetchSubscriptionText(subSnapshot.url);
   const parsed = parseMany(text);
   // Never let a broken/blocked/rate-limited response wipe the whole group:
   // replacing N working configs with zero is far worse than a failed refresh.
@@ -1416,7 +1426,7 @@ const BOOLEAN_SETTINGS = new Set([
   'minimizeToTray', 'autoReconnect', 'killSwitchEnabled', 'reduceMotion',
   'lanDirect', 'autoSelectBestServer', 'failoverEnabled', 'backupMonitoring',
   'notifications', 'notifyConnection', 'notifyFailover', 'notifyUpdates',
-  'sessionHistoryEnabled',
+  'sessionHistoryEnabled', 'tunSplitDns',
 ]);
 // Whole numbers with a range. Out-of-range is dropped rather than clamped, so
 // a control that sends nonsense is a no-op the user can see rather than a
@@ -1424,6 +1434,8 @@ const BOOLEAN_SETTINGS = new Set([
 const RANGED_SETTINGS = {
   reconnectAttempts: [1, 20],
   reconnectDelayMs: [500, 30000],
+  tunMtu: [1280, 1500],
+  xrayMemLimitMb: [64, 1024],
 };
 const PORT_SETTINGS = new Set(['socksPort', 'httpPort']);
 const HOST_SETTINGS = new Set(['socksHost', 'httpHost']);
@@ -1492,7 +1504,7 @@ function validateSettingsPatch(patch) {
 const LIVE_LOCKED_SETTINGS = new Set([
   'socksHost', 'socksPort', 'socksUsername', 'socksPassword',
   'httpHost', 'httpPort', 'httpUsername', 'httpPassword',
-  'tunDns',
+  'tunDns', 'tunSplitDns', 'tunMtu', 'xrayMemLimitMb',
 ]);
 
 ipcMain.handle('settings:update', async (_e, patch) => {
@@ -1607,7 +1619,65 @@ ipcMain.handle('network:testConnection', (_e, { protocol }) => vpn.testLocalProx
 
 ipcMain.handle('network:getRecentLogs', () => vpn.recentLogs());
 
-const NETWORK_RESET_KEYS = ['socksHost', 'socksPort', 'socksUsername', 'socksPassword', 'httpHost', 'httpPort', 'httpUsername', 'httpPassword', 'customBypass'];
+function runPsJson(script, timeout = 6000) {
+  return new Promise((resolve) => {
+    const { execFile } = require('child_process');
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', script],
+      { timeout, windowsHide: true, maxBuffer: 256 * 1024 },
+      (err, stdout) => {
+        if (err || !stdout) return resolve(null);
+        try {
+          resolve(JSON.parse(stdout.trim()));
+        } catch {
+          resolve(null);
+        }
+      }
+    );
+  });
+}
+
+ipcMain.handle('network:getResources', async () => {
+  const proc = vpn.tunnel && vpn.tunnel.xray && vpn.tunnel.xray.proc;
+  if (!proc || !proc.pid) return { running: false };
+  const pid = Number(proc.pid);
+  if (!Number.isInteger(pid) || pid <= 0) return { running: false };
+  const ps = `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { $udp = @(Get-NetUDPEndpoint -OwningProcess ${pid} -ErrorAction SilentlyContinue).Count; $tcp = @(Get-NetTCPConnection -OwningProcess ${pid} -ErrorAction SilentlyContinue).Count; [PSCustomObject]@{ running = $true; pid = ${pid}; wsMb = [math]::Round($p.WorkingSet64 / 1MB, 1); privateMb = [math]::Round($p.PrivateMemorySize64 / 1MB, 1); handles = $p.HandleCount; threads = $p.Threads.Count; udp = $udp; tcp = $tcp } | ConvertTo-Json -Compress } else { '{"running":false}' }`;
+  const res = await runPsJson(ps, 6000);
+  return res || { running: false };
+});
+
+ipcMain.handle('network:leakTest', async () => {
+  const proxyPort = (vpn.isConnected && vpn.session && vpn.session.ports)
+    ? vpn.session.ports.httpPort
+    : null;
+  const fetchOpts = proxyPort ? { proxyPort, useProxyOnly: true } : {};
+  let ipv4 = null;
+  let ipv6 = null;
+  try {
+    const r4 = await fetchText('https://api.ipify.org?format=json', 8000, 2, fetchOpts);
+    ipv4 = JSON.parse(r4.text).ip || null;
+  } catch { /* unreachable */ }
+  try {
+    const r6 = await fetchText('https://api6.ipify.org?format=json', 5000, 2, fetchOpts);
+    ipv6 = JSON.parse(r6.text).ip || null;
+  } catch { /* no IPv6 or blocked */ }
+  const dnsServers = await runPsJson(
+    `@(Get-DnsClientServerAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.ServerAddresses.Count -gt 0 } | ForEach-Object { [PSCustomObject]@{ iface = $_.InterfaceAlias; servers = @($_.ServerAddresses) } }) | ConvertTo-Json -Compress`,
+    5000
+  );
+  return {
+    connected: !!vpn.isConnected,
+    mode: vpn.session ? vpn.session.mode : null,
+    ipv4,
+    ipv6,
+    dns: Array.isArray(dnsServers) ? dnsServers : (dnsServers ? [dnsServers] : []),
+    checkedAt: Date.now(),
+  };
+});
+
+const NETWORK_RESET_KEYS = ['socksHost', 'socksPort', 'socksUsername', 'socksPassword', 'httpHost', 'httpPort', 'httpUsername', 'httpPassword', 'customBypass', 'tunSplitDns', 'tunMtu', 'xrayMemLimitMb'];
 ipcMain.handle('network:resetDefaults', () => {
   if (vpn.state !== 'disconnected') throw new Error('اول باید قطع اتصال کنی');
   const patch = {};

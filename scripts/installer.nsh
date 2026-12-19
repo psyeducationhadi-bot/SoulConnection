@@ -59,3 +59,31 @@
     Pop $0
   !endif
 !macroend
+
+; Remove stale duplicate Uninstall registry entries left by older versions
+; (e.g. 1.0.9 alongside 1.5.2) when they share DisplayName "Soul Connection"
+; but have a different DisplayVersion than the version being installed.
+!macro customInstall
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  StrCpy $0 0
+  loop_uninstall_cleanup:
+    EnumRegKey $1 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall" $0
+    StrCmp $1 "" done_uninstall_cleanup
+    ReadRegStr $2 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\$1" "DisplayName"
+    StrCmp $2 "${PRODUCT_NAME}" 0 next_uninstall_key
+    ReadRegStr $3 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\$1" "DisplayVersion"
+    StrCmp $3 "${VERSION}" next_uninstall_key
+    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\$1"
+    Goto loop_uninstall_cleanup
+  next_uninstall_key:
+    IntOp $0 $0 + 1
+    Goto loop_uninstall_cleanup
+  done_uninstall_cleanup:
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+!macroend

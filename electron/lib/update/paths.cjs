@@ -150,4 +150,32 @@ function existingInstaller(app, version) {
   return null;
 }
 
-module.exports = { updatesDir, installerName, installerPath, blockmapPath, prune, existingInstaller, FOLDER_NAME };
+// Remove stale installers left behind by older electron-updater releases
+// (`%LOCALAPPDATA%\soul-connection-updater`), which this custom updater no
+// longer reads and can otherwise occupy hundreds of megabytes.
+function pruneLegacyUpdaterCache(localAppData = process.env.LOCALAPPDATA) {
+  if (!localAppData) return 0;
+  const legacyDir = path.join(localAppData, 'soul-connection-updater');
+  let removed = 0;
+  let entries;
+  try {
+    entries = fs.readdirSync(legacyDir, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  for (const entry of entries) {
+    const full = path.join(legacyDir, entry.name);
+    try {
+      if (entry.isDirectory()) {
+        fs.rmSync(full, { recursive: true, force: true });
+        removed += 1;
+      } else if (/\.(exe|blockmap|part|yml|yaml|json)$/i.test(entry.name)) {
+        fs.unlinkSync(full);
+        removed += 1;
+      }
+    } catch { /* locked by another process; retry next launch */ }
+  }
+  return removed;
+}
+
+module.exports = { updatesDir, installerName, installerPath, blockmapPath, prune, pruneLegacyUpdaterCache, existingInstaller, FOLDER_NAME };

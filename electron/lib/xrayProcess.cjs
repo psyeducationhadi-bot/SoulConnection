@@ -38,7 +38,7 @@ class XrayProcess extends EventEmitter {
     return !!this.proc;
   }
 
-  start(config) {
+  start(config, opts = {}) {
     return new Promise((resolve, reject) => {
       if (this.isRunning) {
         return reject(new Error('Xray is already running'));
@@ -47,10 +47,12 @@ class XrayProcess extends EventEmitter {
       fs.writeFileSync(this.configPath, JSON.stringify(config, null, 2), 'utf8');
 
       this.logLines = [];
+      const memLimit = opts.goMemLimit || this.goMemLimit;
+      const gcPercent = opts.goGc || this.goGc;
       const env = {
         ...process.env,
-        GOMEMLIMIT: process.env.GOMEMLIMIT || this.goMemLimit,
-        GOGC: process.env.GOGC || this.goGc,
+        GOMEMLIMIT: process.env.GOMEMLIMIT || memLimit,
+        GOGC: process.env.GOGC || gcPercent,
       };
       if (this.assetDir) env.XRAY_LOCATION_ASSET = this.assetDir;
 

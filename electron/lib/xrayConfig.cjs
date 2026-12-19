@@ -188,7 +188,7 @@ function buildXrayConfig(profile, opts = {}) {
     },
   ];
 
-  if (mode === 'tun') inbounds.push(tunInbound());
+  if (mode === 'tun') inbounds.push(tunInbound(opts.tunMtu));
 
   return assemble(profile, opts, inbounds);
 }
@@ -214,11 +214,17 @@ const TUN_DNS = ['1.1.1.1', '8.8.8.8'];
 // Sniffing is not optional here: traffic arrives as raw IP packets addressed to
 // an IP, so without recovering the hostname from the HTTP/TLS handshake, domain
 // routing rules would have nothing to match on.
-function tunInbound() {
+function resolveTunMtu(mtu) {
+  const n = Number(mtu);
+  if (Number.isInteger(n) && n >= 1280 && n <= 1500) return n;
+  return TUN_MTU;
+}
+
+function tunInbound(mtu) {
   return {
     tag: 'tun-in',
     protocol: 'tun',
-    settings: { name: TUN_NAME, MTU: TUN_MTU },
+    settings: { name: TUN_NAME, MTU: resolveTunMtu(mtu) },
     sniffing: { enabled: true, destOverride: ['http', 'tls', 'quic'], routeOnly: true },
   };
 }

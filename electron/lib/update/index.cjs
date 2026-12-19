@@ -129,6 +129,7 @@ class UpdateManager extends EventEmitter {
     // Sweep leftovers from previous runs before anything else: a .part from a
     // download that was abandoned weeks ago is just occupied disk.
     try { paths.prune(this.app, null, this.state.currentVersion); } catch { /* housekeeping is never fatal */ }
+    try { paths.pruneLegacyUpdaterCache(); } catch { /* housekeeping is never fatal */ }
 
     this._firstCheckTimer = setTimeout(() => {
       this.check({ manual: false }).catch(() => {});

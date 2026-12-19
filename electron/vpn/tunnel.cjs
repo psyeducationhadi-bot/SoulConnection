@@ -93,10 +93,17 @@ class Tunnel extends EventEmitter {
       routingRules: routing.rules,
       dnsServers: dns,
       dnsFallback: true,
+      splitDns: !!settings.tunSplitDns,
+      tunMtu: settings.tunMtu,
       // Whatever the shield measured for this server on this network. Plain
       // until a tune has run, so a first connect is never delayed by it.
       shield: shieldKey,
     };
+
+    const memLimitMb = Number(settings.xrayMemLimitMb);
+    const xrayStartOpts = (Number.isInteger(memLimitMb) && memLimitMb >= 64 && memLimitMb <= 1024)
+      ? { goMemLimit: `${memLimitMb}MiB` }
+      : {};
 
     let dispatcherActive = false;
     let probeHttpPort = ports.httpPort;
@@ -108,7 +115,7 @@ class Tunnel extends EventEmitter {
       await this.xray.start(this.buildConfig(
         profile,
         routing.useDispatcher ? { ...baseOpts, dispatchPorts: ports.dispatch } : baseOpts
-      ));
+      ), xrayStartOpts);
 
       if (routing.useDispatcher) {
         try {
@@ -126,7 +133,7 @@ class Tunnel extends EventEmitter {
           await this.xray.start(this.buildConfig(profile, {
             ...baseOpts,
             routingRules: routing.fallbackRules,
-          }));
+          }), xrayStartOpts);
           this.emit('notice', {
             title: 'قوانین مسیریابی',
             body: `مسیریاب برنامه‌ها اجرا نشد (${err.message}). فعلاً فقط قوانین دامنه اعمال می‌شود.`,

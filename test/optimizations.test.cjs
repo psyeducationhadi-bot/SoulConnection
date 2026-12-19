@@ -6,6 +6,10 @@ const { Telemetry } = require('../electron/vpn/telemetry.cjs');
 const { createSession } = require('../electron/vpn/session.cjs');
 const { DEFAULT_PROBE_URL, FALLBACK_PROBE_URLS } = require('../electron/lib/proxyPing.cjs');
 const { parseMany } = require('../electron/lib/parsers.cjs');
+const { pruneLegacyUpdaterCache } = require('../electron/lib/update/paths.cjs');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
 const vlessProfile = {
   id: 'opt-1',
@@ -113,4 +117,32 @@ test('parsers preserve ss:// plugin query param', () => {
 test('proxyPing exports default and fallback probe URLs', () => {
   assert.equal(DEFAULT_PROBE_URL, 'http://www.gstatic.com/generate_204');
   assert.ok(FALLBACK_PROBE_URLS.includes('http://cp.cloudflare.com/generate_204'));
+});
+
+test('xrayConfig respects custom tunMtu within bounds and falls back otherwise', () => {
+  const valid = buildXrayConfig(vlessProfile, { mode: 'tun', tunMtu: 1360 });
+  assert.equal(valid.inbounds.find((i) => i.protocol === 'tun').settings.MTU, 1360);
+
+  const tooLow = buildXrayConfig(vlessProfile, { mode: 'tun', tunMtu: 500 });
+  assert.equal(tooLow.inbounds.find((i) => i.protocol === 'tun').settings.MTU, TUN_MTU);
+
+  const tooHigh = buildXrayConfig(vlessProfile, { mode: 'tun', tunMtu: 9000 });
+  assert.equal(tooHigh.inbounds.find((i) => i.protocol === 'tun').settings.MTU, TUN_MTU);
+});
+
+test('pruneLegacyUpdaterCache removes stale updater artifacts safely', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-upd-'));
+  const legacyDir = path.join(tmp, 'soul-connection-updater');
+  fs.mkdirSync(path.join(legacyDir, 'pending'), { recursive: true });
+  fs.writeFileSync(path.join(legacyDir, 'installer.exe'), 'dummy');
+  fs.writeFileSync(path.join(legacyDir, 'installer.exe.blockmap'), 'dummy');
+  fs.writeFileSync(path.join(legacyDir, 'keep.txt'), 'keep');
+
+  const removed = pruneLegacyUpdaterCache(tmp);
+  assert.equal(removed, 3);
+  assert.equal(fs.existsSync(path.join(legacyDir, 'installer.exe')), false);
+  assert.equal(fs.existsSync(path.join(legacyDir, 'pending')), false);
+  assert.equal(fs.existsSync(path.join(legacyDir, 'keep.txt')), true);
+
+  fs.rmSync(tmp, { recursive: true, force: true });
 });

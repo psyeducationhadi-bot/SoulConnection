@@ -75,6 +75,8 @@ contextBridge.exposeInMainWorld('soul', {
   testProxyConnection: (protocol) => ipcRenderer.invoke('network:testConnection', { protocol }),
   resetNetworkDefaults: () => ipcRenderer.invoke('network:resetDefaults'),
   getRecentProxyLogs: () => ipcRenderer.invoke('network:getRecentLogs'),
+  getNetworkResources: () => ipcRenderer.invoke('network:getResources'),
+  runLeakTest: () => ipcRenderer.invoke('network:leakTest'),
   onProxyLog: (callback) => {
     const handler = (_e, payload) => callback(payload);
     ipcRenderer.on('proxy-log', handler);
