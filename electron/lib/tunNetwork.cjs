@@ -171,12 +171,23 @@ class TunNetwork {
    */
   async waitForAdapter(name, timeoutMs = ADAPTER_WAIT_MS) {
     const escaped = name.replace(/'/g, "''");
-    const script = `$deadline=(Get-Date).AddMilliseconds(${Math.max(1000, Number(timeoutMs) || ADAPTER_WAIT_MS)}); `
+    const script = `$ErrorActionPreference='Stop'; `
+      + `$deadline=(Get-Date).AddMilliseconds(${Math.max(1000, Number(timeoutMs) || ADAPTER_WAIT_MS)}); `
+      + `$found=$null; `
       + `do { $a=Get-NetAdapter -Name '${escaped}' -ErrorAction SilentlyContinue | Select-Object -First 1 ifIndex,Name,Status; `
-      + `if ($a -and $a.ifIndex -gt 0) { $a; break }; `
-      + `Start-Sleep -Milliseconds ${ADAPTER_POLL_MS} } while ((Get-Date) -lt $deadline)`;
-    const info = await this.psJson(script);
-    return (info && Number.isInteger(info.ifIndex) && info.ifIndex > 0) ? info : null;
+      + `if ($a -and $a.ifIndex -gt 0) { $found=$a; break }; `
+      + `Start-Sleep -Milliseconds ${ADAPTER_POLL_MS} } while ((Get-Date) -lt $deadline); `
+      + `if ($found) { $found | ConvertTo-Json -Compress -Depth 4 }`;
+    const r = await this.ps(script);
+    if (!r.ok) return null;
+    const text = String(r.out || '').trim();
+    if (!text) return null;
+    try {
+      const info = JSON.parse(text);
+      return (info && Number.isInteger(info.ifIndex) && info.ifIndex > 0) ? info : null;
+    } catch {
+      return null;
+    }
   }
 
   /**
