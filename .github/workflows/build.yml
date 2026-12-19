@@ -1,0 +1,81 @@
+name: Build Windows Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Build target (portable or nsis)'
+        required: true
+        default: 'portable'
+        type: choice
+        options:
+          - portable
+          - nsis
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Download Xray-core and Wintun (x64 & ia32)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path bin, bin/win-x64, bin/win-ia32 | Out-Null
+
+          $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/XTLS/Xray-core/releases/latest'
+          $asset64 = $release.assets | Where-Object { $_.name -eq 'Xray-windows-64.zip' } | Select-Object -First 1
+          $asset32 = $release.assets | Where-Object { $_.name -eq 'Xray-windows-32.zip' } | Select-Object -First 1
+
+          Invoke-WebRequest -Uri $asset64.browser_download_url -OutFile xray64.zip
+          Expand-Archive -Path xray64.zip -DestinationPath tmp-x64 -Force
+          Copy-Item tmp-x64/xray.exe bin/win-x64/xray.exe -Force
+          if (Test-Path tmp-x64/wintun.dll) { Copy-Item tmp-x64/wintun.dll bin/win-x64/wintun.dll -Force }
+          Copy-Item tmp-x64/geoip.dat bin/geoip.dat -Force
+          Copy-Item tmp-x64/geosite.dat bin/geosite.dat -Force
+
+          Invoke-WebRequest -Uri $asset32.browser_download_url -OutFile xray32.zip
+          Expand-Archive -Path xray32.zip -DestinationPath tmp-x32 -Force
+          Copy-Item tmp-x32/xray.exe bin/win-ia32/xray.exe -Force
+          if (Test-Path tmp-x32/wintun.dll) { Copy-Item tmp-x32/wintun.dll bin/win-ia32/wintun.dll -Force }
+
+          Remove-Item xray64.zip, xray32.zip, tmp-x64, tmp-x32 -Recurse -Force
+
+      - name: Build Windows executable
+        shell: pwsh
+        run: |
+          $target = '${{ inputs.target }}'
+          if ($target -eq 'nsis' -or '${{ github.ref }}' -like 'refs/tags/v*') {
+            npm run dist
+          } else {
+            npm run dist:portable
+          }
+
+      - name: Upload built artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SoulConnection-Windows
+          path: |
+            release/*.exe
+            release/*.blockmap
+          if-no-files-found: error

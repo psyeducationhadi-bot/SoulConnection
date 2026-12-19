@@ -61,6 +61,8 @@ class ProcessLookup {
     this.refreshing = null;
     this.lastSpawnAt = 0;
     this.names = new Map(); // pid -> { name, at }
+    this.namesAt = 0;
+    this.refreshingNames = null;
     this.enabled = process.platform === 'win32';
   }
 
@@ -88,9 +90,40 @@ class ProcessLookup {
     return this.refreshing;
   }
 
+  async _refreshNames() {
+    if (this.refreshingNames) return this.refreshingNames;
+    this.refreshingNames = (async () => {
+      const out = await run('tasklist', ['/NH', '/FO', 'CSV']);
+      if (!out) return;
+      const now = Date.now();
+      const map = new Map();
+      for (const line of out.split(/\r?\n/)) {
+        // Format: "chrome.exe","1234","Console","1","123,456 K"
+        const m = line.match(/^"([^"]+)","(\d+)"/);
+        if (!m) continue;
+        const pid = Number(m[2]);
+        if (pid) map.set(pid, { name: m[1].toLowerCase(), at: now });
+        if (map.size >= MAX_NAME_CACHE) break;
+      }
+      if (map.size) {
+        this.names = map;
+        this.namesAt = now;
+      }
+    })().finally(() => { this.refreshingNames = null; });
+    return this.refreshingNames;
+  }
+
   async _nameOf(pid) {
     const hit = this.names.get(pid);
     if (hit && Date.now() - hit.at < NAME_TTL_MS) return hit.name;
+
+    // Fetch all process names in a single batched `tasklist` call instead of
+    // spawning one process per unknown PID.
+    if (!this.namesAt || Date.now() - this.namesAt > REFRESH_MIN_GAP_MS) {
+      await this._refreshNames();
+      const batchHit = this.names.get(pid);
+      if (batchHit) return batchHit.name;
+    }
 
     const out = await run('tasklist', ['/FI', `PID eq ${pid}`, '/NH', '/FO', 'CSV']);
     const m = out.match(/^"([^"]+)"/m);
@@ -125,6 +158,7 @@ class ProcessLookup {
     this.portToPid.clear();
     this.names.clear();
     this.tableAt = 0;
+    this.namesAt = 0;
   }
 }
 

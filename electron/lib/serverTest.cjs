@@ -229,7 +229,16 @@ async function startTestTunnel(profile, { xrayBin, xrayAssetDir, workRoot, signa
 
 // One plain-HTTP probe through the local proxy inbound → RTT of a full
 // request over the tunnel (DNS + protocol + routing on the far side).
-function probeViaProxy(httpPort, timeoutMs, signal) {
+function probeViaProxy(httpPort, timeoutMs, signal, probeUrl = PROBE_URL) {
+  let hostHeader = 'www.gstatic.com';
+  let targetUrl = PROBE_URL;
+  try {
+    const u = new URL(probeUrl || PROBE_URL);
+    if (u.protocol === 'http:') {
+      targetUrl = u.toString();
+      hostHeader = u.host;
+    }
+  } catch { /* keep defaults */ }
   return new Promise((resolve) => {
     const start = Date.now();
     let settled = false;
@@ -238,8 +247,8 @@ function probeViaProxy(httpPort, timeoutMs, signal) {
       host: '127.0.0.1',
       port: httpPort,
       method: 'GET',
-      path: PROBE_URL,
-      headers: { Host: 'www.gstatic.com', Connection: 'close' },
+      path: targetUrl,
+      headers: { Host: hostHeader, Connection: 'close' },
       timeout: timeoutMs,
       signal,
     }, (res) => {

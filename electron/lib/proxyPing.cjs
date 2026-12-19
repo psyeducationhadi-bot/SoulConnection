@@ -6,7 +6,22 @@ const http = require('http');
 // `host`/credentials come from the user's Network settings -- probing the
 // wrong address, or omitting configured proxy auth, measures nothing useful
 // (an unauthenticated request is answered locally with a 407 in microseconds).
-function proxyPing({ host = '127.0.0.1', port, username, password } = {}, timeoutMs = 12000) {
+const DEFAULT_PROBE_URL = 'http://www.gstatic.com/generate_204';
+const FALLBACK_PROBE_URLS = [
+  'http://www.gstatic.com/generate_204',
+  'http://cp.cloudflare.com/generate_204',
+];
+
+function parseProbeUrl(raw) {
+  try {
+    const u = new URL(raw || DEFAULT_PROBE_URL);
+    if (u.protocol === 'http:') return { url: u.toString(), hostHeader: u.host };
+  } catch { /* fallback below */ }
+  return { url: DEFAULT_PROBE_URL, hostHeader: 'www.gstatic.com' };
+}
+
+function proxyPing({ host = '127.0.0.1', port, username, password, probeUrl } = {}, timeoutMs = 12000) {
+  const probe = parseProbeUrl(probeUrl);
   return new Promise((resolve) => {
     const start = Date.now();
     let settled = false;
@@ -16,7 +31,7 @@ function proxyPing({ host = '127.0.0.1', port, username, password } = {}, timeou
       resolve(ms);
     };
 
-    const headers = { Host: 'www.gstatic.com', Connection: 'close' };
+    const headers = { Host: probe.hostHeader, Connection: 'close' };
     if (username) {
       const token = Buffer.from(`${username}:${password || ''}`, 'utf8').toString('base64');
       headers['Proxy-Authorization'] = `Basic ${token}`;
@@ -26,7 +41,7 @@ function proxyPing({ host = '127.0.0.1', port, username, password } = {}, timeou
       host,
       port,
       method: 'GET',
-      path: 'http://www.gstatic.com/generate_204',
+      path: probe.url,
       headers,
       timeout: timeoutMs,
     }, (res) => {
@@ -45,4 +60,4 @@ function proxyPing({ host = '127.0.0.1', port, username, password } = {}, timeou
   });
 }
 
-module.exports = { proxyPing };
+module.exports = { proxyPing, DEFAULT_PROBE_URL, FALLBACK_PROBE_URLS };

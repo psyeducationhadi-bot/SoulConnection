@@ -313,7 +313,13 @@ function assemble(profile, opts, inbounds) {
     // queries ride TCP through the tunnel rather than depending on the server
     // relaying UDP. Falls back to the defaults when nothing valid was given.
     const resolvers = (Array.isArray(opts.dnsServers) && opts.dnsServers.length)
-      ? opts.dnsServers : TUN_DNS;
+      ? opts.dnsServers.slice() : TUN_DNS.slice();
+    // Optional smart fallback: if only one resolver is active, append a
+    // reliable secondary DoH server so a single timeout cannot stall DNS.
+    if (opts.dnsFallback && resolvers.length === 1) {
+      const backup = resolvers[0] === '8.8.8.8' ? '1.1.1.1' : '8.8.8.8';
+      resolvers.push(backup);
+    }
     const servers = resolvers.map((ip) => `https://${ip}/dns-query`);
     // Optional Split DNS for Iranian/direct domains when requested.
     // Uses `domain:ir` instead of `geosite:ir` because the shipped geosite.dat

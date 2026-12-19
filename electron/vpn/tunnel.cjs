@@ -92,6 +92,7 @@ class Tunnel extends EventEmitter {
         ? [{ user: settings.httpUsername, pass: settings.httpPassword || '' }] : undefined,
       routingRules: routing.rules,
       dnsServers: dns,
+      dnsFallback: true,
       // Whatever the shield measured for this server on this network. Plain
       // until a tune has run, so a first connect is never delayed by it.
       shield: shieldKey,
