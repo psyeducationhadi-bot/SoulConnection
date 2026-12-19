@@ -81,6 +81,7 @@ test('xrayConfig splitDns uses domain:ir and dnsFallback appends secondary DoH',
   assert.deepEqual(doh, ['https://9.9.9.9/dns-query', 'https://8.8.8.8/dns-query']);
   const irRule = cfg.dns.servers.find((s) => typeof s === 'object' && Array.isArray(s.domains) && s.domains.includes('domain:ir'));
   assert.ok(irRule);
+  assert.equal(irRule.address, 'localhost');
 });
 
 test('Telemetry setHidden pauses and resumes trafficPoller cleanly without losing session', () => {
@@ -175,4 +176,15 @@ test('ReconnectPolicy supports bounded jitter when enabled', () => {
   assert.equal(low.next().delayMs, 1600);
   const high = new ReconnectPolicy({ baseDelayMs: 2000, jitter: 0.2, random: () => 1 });
   assert.equal(high.next().delayMs, 2400);
+});
+
+test('buildDispatchConfig preserves custom tunMtu in tunnel mode', () => {
+  const cfg = buildXrayConfig(vlessProfile, {
+    mode: 'tun',
+    tunMtu: 1380,
+    dispatchPorts: { proxySocks: 20001, proxyHttp: 20002, directSocks: 20003, directHttp: 20004 },
+  });
+  const tun = cfg.inbounds.find((i) => i.protocol === 'tun');
+  assert.ok(tun);
+  assert.equal(tun.settings.MTU, 1380);
 });

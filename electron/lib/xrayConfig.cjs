@@ -339,7 +339,7 @@ function assemble(profile, opts, inbounds) {
     // does not include an IR category.
     if (opts.splitDns && !opts.skipGeoRules) {
       servers.push({
-        address: resolvers[0],
+        address: 'localhost',
         domains: ['domain:ir'],
         skipFallback: true,
       });
@@ -445,7 +445,7 @@ function buildDispatchConfig(profile, opts) {
   // Tunnel mode never passes through the dispatcher (there is no local listener
   // in the path), so its traffic follows the compiled domain rules exactly as it
   // does with the dispatcher off.
-  if (opts.mode === 'tun') inbounds.push(tunInbound());
+  if (opts.mode === 'tun') inbounds.push(tunInbound(opts.tunMtu));
 
   return assemble(profile, opts, inbounds);
 }

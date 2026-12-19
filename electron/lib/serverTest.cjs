@@ -253,7 +253,8 @@ function probeViaProxy(httpPort, timeoutMs, signal, probeUrl = PROBE_URL) {
       signal,
     }, (res) => {
       res.resume();
-      res.on('end', () => finish(Date.now() - start));
+      const rejectedLocally = res.statusCode === 407 || res.statusCode === 403;
+      res.on('end', () => finish(rejectedLocally ? -1 : Date.now() - start));
       res.on('error', () => finish(-1));
     });
     req.on('timeout', () => { req.destroy(); finish(-1); });
