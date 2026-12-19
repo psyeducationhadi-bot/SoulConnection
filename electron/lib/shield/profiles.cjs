@@ -45,6 +45,14 @@ const PROFILES = [
     },
   },
   {
+    key: 'tlshello-mid',
+    label: 'برش متوسط TLS',
+    hint: 'تعادل بین عبور از DPI و حفظ سرعت؛ تکه‌های متوسط با تأخیر کمتر',
+    settings: {
+      fragment: { packets: 'tlshello', length: '50-100', interval: '5-10' },
+    },
+  },
+  {
     key: 'tlshello-wide',
     label: 'برش درشت TLS',
     hint: 'تکه‌های بزرگ‌تر و کندی کمتر؛ وقتی برش ریز اتصال را کُند می‌کند',

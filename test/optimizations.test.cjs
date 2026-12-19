@@ -7,6 +7,8 @@ const { createSession } = require('../electron/vpn/session.cjs');
 const { DEFAULT_PROBE_URL, FALLBACK_PROBE_URLS } = require('../electron/lib/proxyPing.cjs');
 const { parseMany } = require('../electron/lib/parsers.cjs');
 const { pruneLegacyUpdaterCache } = require('../electron/lib/update/paths.cjs');
+const { getProfile } = require('../electron/lib/shield/profiles.cjs');
+const { ReconnectPolicy } = require('../electron/vpn/reconnect.cjs');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -145,4 +147,32 @@ test('pruneLegacyUpdaterCache removes stale updater artifacts safely', () => {
   assert.equal(fs.existsSync(path.join(legacyDir, 'keep.txt')), true);
 
   fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('xrayConfig sets tls fingerprint fallback, grpc keep-alive, direct UseIPv4, and preserves ws ?ed=', () => {
+  const tlsCfg = buildXrayConfig({ ...vlessProfile, fingerprint: '' }, { mode: 'proxy' });
+  const tlsProxy = tlsCfg.outbounds.find((o) => o.tag === 'proxy');
+  assert.equal(tlsProxy.streamSettings.tlsSettings.fingerprint, 'chrome');
+  assert.equal(tlsCfg.outbounds.find((o) => o.tag === 'direct').settings.domainStrategy, 'UseIPv4');
+
+  const grpcCfg = buildXrayConfig({ ...vlessProfile, network: 'grpc', serviceName: 'svc' }, { mode: 'proxy' });
+  const grpcSettings = grpcCfg.outbounds.find((o) => o.tag === 'proxy').streamSettings.grpcSettings;
+  assert.equal(grpcSettings.idle_timeout, 60);
+  assert.equal(grpcSettings.health_check_timeout, 20);
+
+  const wsCfg = buildXrayConfig({ ...vlessProfile, network: 'ws', path: '/ws?ed=2048' }, { mode: 'proxy' });
+  assert.equal(wsCfg.outbounds.find((o) => o.tag === 'proxy').streamSettings.wsSettings.path, '/ws?ed=2048');
+});
+
+test('shield profiles include tlshello-mid balanced profile', () => {
+  const mid = getProfile('tlshello-mid');
+  assert.ok(mid);
+  assert.deepEqual(mid.settings.fragment, { packets: 'tlshello', length: '50-100', interval: '5-10' });
+});
+
+test('ReconnectPolicy supports bounded jitter when enabled', () => {
+  const low = new ReconnectPolicy({ baseDelayMs: 2000, jitter: 0.2, random: () => 0 });
+  assert.equal(low.next().delayMs, 1600);
+  const high = new ReconnectPolicy({ baseDelayMs: 2000, jitter: 0.2, random: () => 1 });
+  assert.equal(high.next().delayMs, 2400);
 });

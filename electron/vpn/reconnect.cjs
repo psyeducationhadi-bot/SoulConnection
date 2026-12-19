@@ -27,10 +27,12 @@ class ReconnectPolicy {
    * @param {number} [opts.baseDelayMs]
    * @param {function} [opts.getConfig] () => { maxAttempts, baseDelayMs }
    */
-  constructor({ maxAttempts = MAX_ATTEMPTS, baseDelayMs = BASE_DELAY_MS, getConfig = null } = {}) {
+  constructor({ maxAttempts = MAX_ATTEMPTS, baseDelayMs = BASE_DELAY_MS, jitter = 0, getConfig = null, random = Math.random } = {}) {
     this.maxAttempts = maxAttempts;
     this.baseDelayMs = baseDelayMs;
+    this.jitter = Number.isFinite(jitter) ? clamp(jitter, 0, 0.5) : 0;
     this.getConfig = getConfig;
+    this.random = random;
     this.attempts = 0;
   }
 
@@ -67,10 +69,14 @@ class ReconnectPolicy {
     const { maxAttempts, baseDelayMs } = this.config();
     if (this.attempts >= maxAttempts) return null;
     this.attempts++;
+    const rawDelay = baseDelayMs * this.attempts;
+    const delayMs = this.jitter > 0
+      ? Math.max(500, Math.round(rawDelay * (1 + (this.random() * 2 - 1) * this.jitter)))
+      : rawDelay;
     return {
       attempt: this.attempts,
       of: maxAttempts,
-      delayMs: baseDelayMs * this.attempts,
+      delayMs,
     };
   }
 }

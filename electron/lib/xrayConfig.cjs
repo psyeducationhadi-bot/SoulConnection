@@ -19,7 +19,7 @@ function streamSettings(p) {
         serverName: p.sni || p.address,
         allowInsecure: !!p.allowInsecure,
         alpn: p.alpn ? p.alpn.split(',').map((a) => a.trim()).filter(Boolean) : undefined,
-        fingerprint: p.fingerprint || undefined,
+        fingerprint: p.fingerprint || 'chrome',
       };
     } else {
       s.realitySettings = {
@@ -56,7 +56,14 @@ function streamSettings(p) {
       s.httpupgradeSettings = { path: p.path || '/', host: p.host || undefined };
       break;
     case 'grpc':
-      s.grpcSettings = { serviceName: p.serviceName || '', multiMode: p.mode === 'multi' };
+      s.grpcSettings = {
+        serviceName: p.serviceName || '',
+        multiMode: p.mode === 'multi',
+        idle_timeout: 60,
+        health_check_timeout: 20,
+        permit_without_stream: false,
+        initial_windows_size: 0,
+      };
       break;
     // The standalone HTTP/2 transport was removed in xray 26 and folded into
     // XHTTP as its "stream-one" mode. Emitting the old `httpSettings` makes
@@ -260,7 +267,7 @@ function assemble(profile, opts, inbounds) {
 
   const outbounds = [
     proxyOut,
-    { protocol: 'freedom', tag: 'direct', settings: {} },
+    { protocol: 'freedom', tag: 'direct', settings: { domainStrategy: opts.directDomainStrategy || 'UseIPv4' } },
     { protocol: 'blackhole', tag: 'block', settings: {} },
   ];
   if (shieldDialer) outbounds.push(shieldDialer);

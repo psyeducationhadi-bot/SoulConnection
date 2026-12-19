@@ -192,6 +192,7 @@ function createVpnCore(deps) {
     // Read live, so a change in Settings governs the next drop rather than
     // waiting for a restart.
     reconnectPolicy: new ReconnectPolicy({
+      jitter: 0.2,
       getConfig: () => {
         const s = getSettings();
         return { maxAttempts: s.reconnectAttempts, baseDelayMs: s.reconnectDelayMs };
